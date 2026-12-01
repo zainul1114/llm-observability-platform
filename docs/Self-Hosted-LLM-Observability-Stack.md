@@ -15,138 +15,120 @@ The platform is organized into six deployment phases:
 
 ## 1. Complete architecture diagram
 
-The following GitHub-native Mermaid diagram is arranged vertically to match the reference layout: application → inference → observability → infrastructure monitoring → centralized logging → persistent storage → visualization. GitHub renders Mermaid directly when it appears inside a fenced `mermaid` code block.
+The diagram below uses **GitHub-friendly HTML tables** to create a layered architecture similar to the supplied reference image. It uses table borders, cell backgrounds, spacing, and nested tables rather than a custom `<style>` block. GitHub sanitizes custom CSS in Markdown, so a CSS-based design cannot be guaranteed to render there.
 
-```mermaid
-flowchart TB
-    TITLE["SELF-HOSTED LLM PLATFORM"]
+<table width="100%" border="1" cellpadding="9" cellspacing="0">
+  <tr>
+    <td align="center" bgcolor="#f8fafc">
+      <strong>Self-Hosted LLM Platform</strong>
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <table width="100%" border="1" cellpadding="8" cellspacing="0">
+        <tr><td bgcolor="#dbeafe"><strong>Application Layer</strong></td></tr>
+        <tr><td align="center" bgcolor="#eff6ff"><strong>Streamlit Application</strong><br><sub>Chat UI · User sessions · Feedback</sub></td></tr>
+        <tr><td align="center">↓ HTTP API request</td></tr>
+        <tr><td align="center" bgcolor="#f8fafc"><strong>LiteLLM API Gateway</strong><br><sub>Authentication · Model routing · Rate limits · Budgets</sub></td></tr>
+      </table>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">↓ OpenAI-compatible inference API</td>
+  </tr>
+  <tr>
+    <td>
+      <table width="100%" border="1" cellpadding="8" cellspacing="0">
+        <tr><td colspan="2" bgcolor="#dcfce7"><strong>vLLM Inference Layer — NVIDIA RTX A4000 (16 GB VRAM)</strong></td></tr>
+        <tr>
+          <td width="50%" align="center" bgcolor="#e6f7f1"><strong>Qwen2.5-Coder 1.5B</strong><br><sub>Text and code generation</sub></td>
+          <td width="50%" align="center" bgcolor="#e6f7f1"><strong>BGE-M3</strong><br><sub>Embeddings / pooling</sub></td>
+        </tr>
+        <tr><td colspan="2" align="center"><sub>Separate model endpoints · Validate concurrent GPU memory usage</sub></td></tr>
+      </table>
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <table width="100%" border="1" cellpadding="8" cellspacing="0">
+        <tr><td colspan="2" bgcolor="#f1f5f9"><strong>Persistent Storage and Coordination</strong></td></tr>
+        <tr>
+          <td width="50%" align="center"><strong>PostgreSQL</strong><br><sub>LiteLLM persistent database</sub></td>
+          <td width="50%" align="center"><strong>Redis (optional)</strong><br><sub>Cache / coordination</sub></td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <table width="100%" border="1" cellpadding="8" cellspacing="0">
+        <tr><td bgcolor="#ede9fe"><strong>Observability Layer — Traces and Telemetry</strong></td></tr>
+        <tr><td align="center" bgcolor="#f5f3ff"><strong>OpenTelemetry Instrumentation</strong><br><sub>HTTP spans · Trace context · Application telemetry</sub></td></tr>
+        <tr><td align="center">↓ OTLP</td></tr>
+        <tr><td align="center" bgcolor="#f5f3ff"><strong>OpenTelemetry Collector</strong><br><sub>Receive · Process · Batch · Export</sub></td></tr>
+        <tr><td align="center">↓ Trace export</td></tr>
+        <tr>
+          <td>
+            <table width="100%" border="1" cellpadding="8" cellspacing="0">
+              <tr>
+                <td width="50%" align="center"><strong>Jaeger</strong><br><sub>Distributed tracing</sub></td>
+                <td width="50%" align="center"><strong>Prometheus</strong><br><sub>Metrics collection and storage</sub></td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        <tr><td align="center"><strong>Infrastructure Metrics Exporters</strong></td></tr>
+        <tr>
+          <td>
+            <table width="100%" border="1" cellpadding="7" cellspacing="0">
+              <tr>
+                <td width="33%" align="center" bgcolor="#f8fafc"><strong>DCGM Exporter</strong><br><sub>GPU metrics</sub></td>
+                <td width="34%" align="center" bgcolor="#f8fafc"><strong>Node Exporter</strong><br><sub>Host metrics</sub></td>
+                <td width="33%" align="center" bgcolor="#f8fafc"><strong>cAdvisor</strong><br><sub>Container metrics</sub></td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        <tr><td align="center">↓ Scraped by Prometheus</td></tr>
+        <tr><td align="center" bgcolor="#dcfce7"><strong>Prometheus</strong><br><sub>Time-series metrics · PromQL · Alert rules</sub></td></tr>
+        <tr><td align="center">↓ Alerts</td></tr>
+        <tr><td align="center"><strong>Alertmanager</strong><br><sub>Alert grouping · Routing · Notifications</sub></td></tr>
+      </table>
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <table width="100%" border="1" cellpadding="8" cellspacing="0">
+        <tr><td bgcolor="#ffedd5"><strong>Centralized Logging</strong></td></tr>
+        <tr><td align="center" bgcolor="#fff7ed"><strong>Docker Containers + Application JSON Logs</strong><br><sub>Streamlit · LiteLLM · vLLM · Supporting services</sub></td></tr>
+        <tr><td align="center">↓ Container log collection</td></tr>
+        <tr><td align="center"><strong>Grafana Alloy</strong><br><sub>Discovery · Collection · Parsing · Enrichment</sub></td></tr>
+        <tr><td align="center">↓ Loki push API</td></tr>
+        <tr><td align="center" bgcolor="#fff7ed"><strong>Loki</strong><br><sub>Centralized log storage · LogQL</sub></td></tr>
+      </table>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">↓ Metrics · Logs · Traces</td>
+  </tr>
+  <tr>
+    <td>
+      <table width="100%" border="1" cellpadding="9" cellspacing="0">
+        <tr><td bgcolor="#ccfbf1"><strong>Unified Visualization</strong></td></tr>
+        <tr><td align="center" bgcolor="#e6fffa"><strong>Grafana</strong><br><sub>Prometheus dashboards · Loki log exploration · Jaeger trace navigation · Log-to-trace correlation</sub></td></tr>
+      </table>
+    </td>
+  </tr>
+</table>
 
-    subgraph APP["APPLICATION LAYER"]
-        direction TB
-        ST["Streamlit Application<br/>Chat UI · User sessions · Responses"]
-        LL["LiteLLM API Gateway<br/>Authentication · Routing · Rate limits · Usage"]
-        ST -->|"HTTP API request"| LL
-    end
+### Architecture flow summary
 
-    subgraph INF["vLLM INFERENCE LAYER · NVIDIA RTX A4000 16 GB VRAM"]
-        direction TB
-        subgraph MODELS["Model endpoints"]
-            direction LR
-            Q["Qwen2.5-Coder 1.5B<br/>Text / code generation"]
-            B["BGE-M3<br/>Embedding generation"]
-        end
-    end
-
-    subgraph OBS["OBSERVABILITY LAYER"]
-        direction TB
-        OI["OpenTelemetry Instrumentation<br/>HTTP spans · Trace context · Application telemetry"]
-        OC["OpenTelemetry Collector<br/>Receive · Process · Batch · Export"]
-        J["Jaeger<br/>Distributed traces"]
-        OI -->|"OTLP"| OC
-        OC -->|"Trace export"| J
-    end
-
-    subgraph METRICS["INFRASTRUCTURE MONITORING"]
-        direction TB
-        subgraph EXPORTERS["Metrics exporters"]
-            direction LR
-            DCGM["NVIDIA DCGM Exporter<br/>GPU metrics"]
-            NODE["Node Exporter<br/>Host metrics"]
-            CAD["cAdvisor<br/>Container metrics"]
-        end
-        PROM["Prometheus<br/>Metrics storage · PromQL · Alert rules"]
-        ALERT["Alertmanager<br/>Alert routing · Notifications"]
-        DCGM --> PROM
-        NODE --> PROM
-        CAD --> PROM
-        PROM --> ALERT
-    end
-
-    subgraph LOGS["CENTRALIZED LOGGING"]
-        direction TB
-        DOCKER["Docker Containers + Application JSON Logs"]
-        ALLOY["Grafana Alloy<br/>Container discovery · Log collection · Processing"]
-        LOKI["Loki<br/>Centralized log storage · LogQL"]
-        DOCKER --> ALLOY
-        ALLOY -->|"Log push"| LOKI
-    end
-
-    subgraph STORAGE["PERSISTENT STORAGE AND COORDINATION"]
-        direction LR
-        PG[("PostgreSQL<br/>LiteLLM persistent database")]
-        REDIS[("Redis<br/>Optional cache / coordination")]
-    end
-
-    subgraph VIS["UNIFIED VISUALIZATION"]
-        direction TB
-        GRAF["Grafana<br/>Dashboards · Metrics · Logs · Traces"]
-    end
-
-    TITLE --> ST
-    LL -->|"Model API request"| Q
-    LL -->|"Embedding API request"| B
-    Q -. "Inference metrics" .-> PROM
-    B -. "Inference metrics" .-> PROM
-
-    ST -. "Traces / context" .-> OI
-    LL -. "Traces / context" .-> OI
-    Q -. "Instrumentation where supported" .-> OI
-    B -. "Instrumentation where supported" .-> OI
-
-    LL -->|"Persistent data"| PG
-    LL -. "Only when configured" .-> REDIS
-
-    PROM --> GRAF
-    LOKI --> GRAF
-    J --> GRAF
-
-    classDef app fill:#eaf2ff,stroke:#8ab4f8,color:#17365d,stroke-width:1px;
-    classDef infer fill:#e4f5ef,stroke:#83c9ad,color:#164b3b,stroke-width:1px;
-    classDef observe fill:#f1eaff,stroke:#b99be8,color:#45266d,stroke-width:1px;
-    classDef metrics fill:#e5f5ef,stroke:#83c9ad,color:#164b3b,stroke-width:1px;
-    classDef logs fill:#fff0e5,stroke:#e8b18a,color:#75401f,stroke-width:1px;
-    classDef storage fill:#f3f4f6,stroke:#aab2bd,color:#303846,stroke-width:1px;
-    classDef visual fill:#ddf5ee,stroke:#70c6aa,color:#164b3b,stroke-width:1.5px;
-    classDef heading fill:#ffffff,stroke:#aab2bd,color:#263445,stroke-width:1.5px;
-
-    class TITLE heading;
-    class ST,LL app;
-    class Q,B infer;
-    class OI,OC,J observe;
-    class DCGM,NODE,CAD,PROM,ALERT metrics;
-    class DOCKER,ALLOY,LOKI logs;
-    class PG,REDIS storage;
-    class GRAF visual;
-
-    style APP fill:#ffffff,stroke:#cbd5e1,stroke-width:1px
-    style INF fill:#ffffff,stroke:#cbd5e1,stroke-width:1px
-    style OBS fill:#ffffff,stroke:#cbd5e1,stroke-width:1px
-    style METRICS fill:#ffffff,stroke:#cbd5e1,stroke-width:1px
-    style LOGS fill:#ffffff,stroke:#cbd5e1,stroke-width:1px
-    style STORAGE fill:#ffffff,stroke:#cbd5e1,stroke-width:1px
-    style VIS fill:#ffffff,stroke:#cbd5e1,stroke-width:1px
-    style MODELS fill:#f8fafc,stroke:#dbe3ec,stroke-width:1px
-    style EXPORTERS fill:#f8fafc,stroke:#dbe3ec,stroke-width:1px
-```
-
-### Architecture workflow
-
-1. **User request:** A user interacts with the Streamlit UI. Streamlit sends the request to LiteLLM.
-2. **Gateway routing:** LiteLLM authenticates and routes the request to the appropriate vLLM model endpoint.
-3. **Inference:** vLLM serves Qwen2.5-Coder for generation or BGE-M3 for embeddings. The response returns through LiteLLM to Streamlit.
-4. **Tracing:** OpenTelemetry instrumentation creates and propagates trace context. The OpenTelemetry Collector receives OTLP telemetry and exports traces to Jaeger.
-5. **Metrics:** Prometheus scrapes application/model metrics and the DCGM, Node Exporter, and cAdvisor endpoints. Alertmanager receives alerts from Prometheus.
-6. **Logging:** Docker and applications produce logs; Grafana Alloy collects and forwards them to Loki.
-7. **Visualization:** Grafana queries Prometheus, Loki, and Jaeger so operators can inspect metrics, logs, and traces together.
-8. **Persistence:** LiteLLM stores configured persistent data in PostgreSQL. Redis is optional and used only for configured cache or coordination features.
-
-### Important implementation notes
-
-- The diagram shows the logical architecture. Actual trace coverage depends on configuring OpenTelemetry instrumentation and context propagation in each service.
-- Prometheus normally scrapes exporter and application metrics endpoints directly; it does not need to receive those metrics through the OpenTelemetry Collector.
-- Qwen2.5-Coder and BGE-M3 may need separate vLLM serving configurations. Confirm the selected vLLM release supports the BGE-M3 pooling/embedding configuration.
-- The RTX A4000 has 16 GB VRAM. Test both models independently and together under expected concurrency; separate endpoints do not isolate GPU memory.
-- Configure persistent storage and retention for PostgreSQL and the observability backends before treating the stack as production-ready.
+- **Request path:** User → Streamlit → LiteLLM → vLLM → selected model → LiteLLM → Streamlit.
+- **Trace path:** Instrumented services → OpenTelemetry Collector → Jaeger → Grafana.
+- **Metrics path:** LiteLLM, vLLM, DCGM Exporter, Node Exporter, and cAdvisor → Prometheus → Grafana.
+- **Log path:** Docker/application JSON logs → Grafana Alloy → Loki → Grafana.
+- **Storage path:** LiteLLM → PostgreSQL; Redis is optional and used only when configured.
+- **Alert path:** Prometheus alert rules → Alertmanager → configured notification destination.
 
 ## 2. Deployment phases and tool explanations
 
