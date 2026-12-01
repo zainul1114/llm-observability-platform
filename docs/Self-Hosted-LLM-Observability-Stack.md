@@ -15,8 +15,9 @@ The platform is organized into six deployment phases:
 
 ## 1. Complete architecture diagram
 
-**GitHub rendering note:** This section uses Mermaid, which GitHub renders natively. The previous HTML/CSS block appeared as raw text because GitHub sanitizes `<style>` tags and much of their CSS. This version removes that unsupported block.
+**GitHub rendering note:** This section contains standalone HTML/CSS source. The fenced block displays the code on GitHub; GitHub does not execute embedded HTML or CSS from a fenced code block. To view the colored diagram, save the block contents as `architecture.html` and open it in a browser. For a diagram rendered directly on GitHub, use a Mermaid diagram instead.
 
+```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -342,6 +343,7 @@ The platform is organized into six deployment phases:
   </main>
 </body>
 </html>
+```
 
 
 ### Architecture flow summary
@@ -752,4 +754,5 @@ This is a suggested structure. Add only configuration files that are actually im
 | Alerting | Alertmanager | Alert routing and notifications |
 
 **End goal:** Follow a request from Streamlit through LiteLLM to vLLM; inspect its distributed trace in Jaeger; search its structured logs in Loki; and correlate application latency with GPU, host, and container metrics in Grafana.
+
 
