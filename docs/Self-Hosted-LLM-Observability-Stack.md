@@ -15,78 +15,138 @@ The platform is organized into six deployment phases:
 
 ## 1. Complete architecture diagram
 
-**GitHub rendering note:** This section uses Mermaid, which GitHub renders natively. The previous HTML/CSS block appeared as raw text because GitHub sanitizes `<style>` tags and much of their CSS. This version removes that unsupported block.
+The following GitHub-native Mermaid diagram is arranged vertically to match the reference layout: application → inference → observability → infrastructure monitoring → centralized logging → persistent storage → visualization. GitHub renders Mermaid directly when it appears inside a fenced `mermaid` code block.
 
 ```mermaid
 flowchart TB
-  subgraph APP["Phase 2 — Application layer"]
-    S["Streamlit UI"]
-    L["LiteLLM API Gateway"]
-    S -->|"HTTP API request"| L
-  end
+    TITLE["SELF-HOSTED LLM PLATFORM"]
 
-  subgraph INF["Phase 3 — Inference layer"]
-    V["vLLM API servers — RTX A4000 16 GB VRAM"]
-    Q["Qwen2.5-Coder 1.5B — generation"]
-    B["BGE-M3 — embeddings / pooling"]
-    L -->|"model request"| V
-    V --> Q
-    V --> B
-  end
+    subgraph APP["APPLICATION LAYER"]
+        direction TB
+        ST["Streamlit Application<br/>Chat UI · User sessions · Responses"]
+        LL["LiteLLM API Gateway<br/>Authentication · Routing · Rate limits · Usage"]
+        ST -->|"HTTP API request"| LL
+    end
 
-  subgraph STORE["Phase 4 — Persistent storage"]
-    PG[("PostgreSQL — LiteLLM persistent data")]
-    R[("Redis — optional cache / coordination")]
-    L --> PG
-    L -. "when configured" .-> R
-  end
+    subgraph INF["vLLM INFERENCE LAYER · NVIDIA RTX A4000 16 GB VRAM"]
+        direction TB
+        subgraph MODELS["Model endpoints"]
+            direction LR
+            Q["Qwen2.5-Coder 1.5B<br/>Text / code generation"]
+            B["BGE-M3<br/>Embedding generation"]
+        end
+    end
 
-  subgraph OBS["Phase 5 — Observability and infrastructure metrics"]
-    OT["OpenTelemetry instrumentation"]
-    C["OpenTelemetry Collector"]
-    J["Jaeger — distributed traces"]
-    OT -->|"OTLP"| C
-    C -->|"trace export"| J
-    S -. "traces / context" .-> OT
-    L -. "traces / context" .-> OT
-    V -. "where instrumented" .-> OT
-    D["NVIDIA DCGM Exporter — GPU metrics"]
-    N["Node Exporter — host metrics"]
-    CA["cAdvisor — container metrics"]
-  end
+    subgraph OBS["OBSERVABILITY LAYER"]
+        direction TB
+        OI["OpenTelemetry Instrumentation<br/>HTTP spans · Trace context · Application telemetry"]
+        OC["OpenTelemetry Collector<br/>Receive · Process · Batch · Export"]
+        J["Jaeger<br/>Distributed traces"]
+        OI -->|"OTLP"| OC
+        OC -->|"Trace export"| J
+    end
 
-  subgraph LOGS["Phase 6A — Centralized logging"]
-    DOCKER["Docker containers + application JSON logs"]
-    A["Grafana Alloy — log collection"]
-    LO["Loki — log storage and search"]
-    DOCKER --> A
-    A -->|"log push"| LO
-  end
+    subgraph METRICS["INFRASTRUCTURE MONITORING"]
+        direction TB
+        subgraph EXPORTERS["Metrics exporters"]
+            direction LR
+            DCGM["NVIDIA DCGM Exporter<br/>GPU metrics"]
+            NODE["Node Exporter<br/>Host metrics"]
+            CAD["cAdvisor<br/>Container metrics"]
+        end
+        PROM["Prometheus<br/>Metrics storage · PromQL · Alert rules"]
+        ALERT["Alertmanager<br/>Alert routing · Notifications"]
+        DCGM --> PROM
+        NODE --> PROM
+        CAD --> PROM
+        PROM --> ALERT
+    end
 
-  subgraph VIS["Phase 6B — Metrics, visualization, and alerting"]
-    P["Prometheus — metrics scraping and storage"]
-    G["Grafana — dashboards and exploration"]
-    AM["Alertmanager — alert routing"]
-    L -. "metrics endpoint" .-> P
-    V -. "metrics endpoint" .-> P
-    D --> P
-    N --> P
-    CA --> P
-    P --> G
-    LO --> G
-    J --> G
-    P --> AM
-  end
+    subgraph LOGS["CENTRALIZED LOGGING"]
+        direction TB
+        DOCKER["Docker Containers + Application JSON Logs"]
+        ALLOY["Grafana Alloy<br/>Container discovery · Log collection · Processing"]
+        LOKI["Loki<br/>Centralized log storage · LogQL"]
+        DOCKER --> ALLOY
+        ALLOY -->|"Log push"| LOKI
+    end
+
+    subgraph STORAGE["PERSISTENT STORAGE AND COORDINATION"]
+        direction LR
+        PG[("PostgreSQL<br/>LiteLLM persistent database")]
+        REDIS[("Redis<br/>Optional cache / coordination")]
+    end
+
+    subgraph VIS["UNIFIED VISUALIZATION"]
+        direction TB
+        GRAF["Grafana<br/>Dashboards · Metrics · Logs · Traces"]
+    end
+
+    TITLE --> ST
+    LL -->|"Model API request"| Q
+    LL -->|"Embedding API request"| B
+    Q -. "Inference metrics" .-> PROM
+    B -. "Inference metrics" .-> PROM
+
+    ST -. "Traces / context" .-> OI
+    LL -. "Traces / context" .-> OI
+    Q -. "Instrumentation where supported" .-> OI
+    B -. "Instrumentation where supported" .-> OI
+
+    LL -->|"Persistent data"| PG
+    LL -. "Only when configured" .-> REDIS
+
+    PROM --> GRAF
+    LOKI --> GRAF
+    J --> GRAF
+
+    classDef app fill:#eaf2ff,stroke:#8ab4f8,color:#17365d,stroke-width:1px;
+    classDef infer fill:#e4f5ef,stroke:#83c9ad,color:#164b3b,stroke-width:1px;
+    classDef observe fill:#f1eaff,stroke:#b99be8,color:#45266d,stroke-width:1px;
+    classDef metrics fill:#e5f5ef,stroke:#83c9ad,color:#164b3b,stroke-width:1px;
+    classDef logs fill:#fff0e5,stroke:#e8b18a,color:#75401f,stroke-width:1px;
+    classDef storage fill:#f3f4f6,stroke:#aab2bd,color:#303846,stroke-width:1px;
+    classDef visual fill:#ddf5ee,stroke:#70c6aa,color:#164b3b,stroke-width:1.5px;
+    classDef heading fill:#ffffff,stroke:#aab2bd,color:#263445,stroke-width:1.5px;
+
+    class TITLE heading;
+    class ST,LL app;
+    class Q,B infer;
+    class OI,OC,J observe;
+    class DCGM,NODE,CAD,PROM,ALERT metrics;
+    class DOCKER,ALLOY,LOKI logs;
+    class PG,REDIS storage;
+    class GRAF visual;
+
+    style APP fill:#ffffff,stroke:#cbd5e1,stroke-width:1px
+    style INF fill:#ffffff,stroke:#cbd5e1,stroke-width:1px
+    style OBS fill:#ffffff,stroke:#cbd5e1,stroke-width:1px
+    style METRICS fill:#ffffff,stroke:#cbd5e1,stroke-width:1px
+    style LOGS fill:#ffffff,stroke:#cbd5e1,stroke-width:1px
+    style STORAGE fill:#ffffff,stroke:#cbd5e1,stroke-width:1px
+    style VIS fill:#ffffff,stroke:#cbd5e1,stroke-width:1px
+    style MODELS fill:#f8fafc,stroke:#dbe3ec,stroke-width:1px
+    style EXPORTERS fill:#f8fafc,stroke:#dbe3ec,stroke-width:1px
 ```
 
-### Architecture flow summary
+### Architecture workflow
 
-- **Request path:** User → Streamlit → LiteLLM → vLLM → selected model → LiteLLM → Streamlit.
-- **Trace path:** Instrumented services → OpenTelemetry Collector → Jaeger → Grafana.
-- **Metrics path:** LiteLLM, vLLM, DCGM Exporter, Node Exporter, and cAdvisor → Prometheus → Grafana.
-- **Log path:** Docker/application JSON logs → Grafana Alloy → Loki → Grafana.
-- **Storage path:** LiteLLM → PostgreSQL; Redis is optional and used only when configured.
-- **Alert path:** Prometheus alert rules → Alertmanager → configured notification destination.
+1. **User request:** A user interacts with the Streamlit UI. Streamlit sends the request to LiteLLM.
+2. **Gateway routing:** LiteLLM authenticates and routes the request to the appropriate vLLM model endpoint.
+3. **Inference:** vLLM serves Qwen2.5-Coder for generation or BGE-M3 for embeddings. The response returns through LiteLLM to Streamlit.
+4. **Tracing:** OpenTelemetry instrumentation creates and propagates trace context. The OpenTelemetry Collector receives OTLP telemetry and exports traces to Jaeger.
+5. **Metrics:** Prometheus scrapes application/model metrics and the DCGM, Node Exporter, and cAdvisor endpoints. Alertmanager receives alerts from Prometheus.
+6. **Logging:** Docker and applications produce logs; Grafana Alloy collects and forwards them to Loki.
+7. **Visualization:** Grafana queries Prometheus, Loki, and Jaeger so operators can inspect metrics, logs, and traces together.
+8. **Persistence:** LiteLLM stores configured persistent data in PostgreSQL. Redis is optional and used only for configured cache or coordination features.
+
+### Important implementation notes
+
+- The diagram shows the logical architecture. Actual trace coverage depends on configuring OpenTelemetry instrumentation and context propagation in each service.
+- Prometheus normally scrapes exporter and application metrics endpoints directly; it does not need to receive those metrics through the OpenTelemetry Collector.
+- Qwen2.5-Coder and BGE-M3 may need separate vLLM serving configurations. Confirm the selected vLLM release supports the BGE-M3 pooling/embedding configuration.
+- The RTX A4000 has 16 GB VRAM. Test both models independently and together under expected concurrency; separate endpoints do not isolate GPU memory.
+- Configure persistent storage and retention for PostgreSQL and the observability backends before treating the stack as production-ready.
 
 ## 2. Deployment phases and tool explanations
 
