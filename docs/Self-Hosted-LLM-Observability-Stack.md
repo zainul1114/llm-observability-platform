@@ -17,94 +17,331 @@ The platform is organized into six deployment phases:
 
 **GitHub rendering note:** This section uses Mermaid, which GitHub renders natively. The previous HTML/CSS block appeared as raw text because GitHub sanitizes `<style>` tags and much of their CSS. This version removes that unsupported block.
 
-<style>
-.architecture {
-  --bg: #0b1220;
-  --panel: #111c2e;
-  --panel2: #16243a;
-  --line: #52647d;
-  --text: #e8eef8;
-  --muted: #a8b7cc;
-  --blue: #60a5fa;
-  --purple: #c4a7ff;
-  --green: #6ee7b7;
-  --orange: #fdba74;
-  color: var(--text);
-  background: var(--bg);
-  padding: 24px;
-  border-radius: 16px;
-  font-family: Arial, sans-serif;
-}
-.architecture * { box-sizing: border-box; }
-.architecture h2, .architecture h3 { margin: 0 0 12px; }
-.architecture .subtitle { color: var(--muted); margin: 0 0 20px; }
-.architecture .layer {
-  border: 1px solid #33445d;
-  background: var(--panel);
-  border-radius: 12px;
-  padding: 16px;
-  margin: 14px 0;
-}
-.architecture .layer-title {
-  color: var(--muted);
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 1.2px;
-  margin-bottom: 12px;
-}
-.architecture .nodes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 10px;
-}
-.architecture .node {
-  background: var(--panel2);
-  border: 1px solid #3b506d;
-  border-left: 4px solid var(--blue);
-  border-radius: 9px;
-  padding: 12px;
-  min-height: 76px;
-}
-.architecture .node strong { display: block; margin-bottom: 5px; }
-.architecture .node small { color: var(--muted); line-height: 1.4; }
-.architecture .purple { border-left-color: var(--purple); }
-.architecture .green { border-left-color: var(--green); }
-.architecture .orange { border-left-color: var(--orange); }
-.architecture .arrow {
-  text-align: center;
-  color: var(--muted);
-  font-size: 22px;
-  line-height: 1.2;
-  padding: 2px;
-}
-.architecture .arrow span {
-  display: inline-block;
-  border: 1px solid #40536f;
-  border-radius: 20px;
-  padding: 3px 12px;
-  font-size: 11px;
-  letter-spacing: .2px;
-}
-.architecture .flow-note {
-  color: var(--muted);
-  font-size: 13px;
-  margin-top: 10px;
-}
-.architecture .split {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-.architecture .footer {
-  color: var(--muted);
-  font-size: 12px;
-  margin-top: 16px;
-}
-@media (max-width: 620px) {
-  .architecture { padding: 14px; }
-  .architecture .split { grid-template-columns: 1fr; }
-}
-</style>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Self-Hosted LLM Observability Architecture</title>
+  <style>
+    :root {
+      --border: #dedede;
+      --text: #111827;
+      --muted: #64748b;
+      --background: #ffffff;
+      --page: #f8fafc;
+      --blue: #e8effd;
+      --purple: #f1eafe;
+      --green: #e3f5ef;
+      --orange: #fff0e5;
+      --gray: #f3f4f6;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--page);
+      color: var(--text);
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    .architecture {
+      width: min(100%, 820px);
+      margin: 0 auto;
+      padding: 14px;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      background: var(--background);
+    }
+
+    .title {
+      margin: 2px 0 14px;
+      text-align: center;
+      font-size: 19px;
+      line-height: 1.3;
+      font-weight: 600;
+    }
+
+    .section-label {
+      display: inline-block;
+      margin: 3px 0 8px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+
+    .label-blue { background: var(--blue); color: #1d4ed8; }
+    .label-purple { background: var(--purple); color: #6d28d9; }
+    .label-green { background: var(--green); color: #047857; }
+    .label-orange { background: var(--orange); color: #c2410c; }
+    .label-gray { background: var(--gray); color: #4b5563; }
+
+    .component {
+      min-height: 62px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      text-align: center;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: #fff;
+    }
+
+    .component.soft-blue,
+    .component.soft-purple,
+    .component.soft-green,
+    .component.soft-orange {
+      border-color: transparent;
+    }
+
+    .soft-blue { background: var(--blue); }
+    .soft-purple { background: var(--purple); }
+    .soft-green { background: var(--green); }
+    .soft-orange { background: var(--orange); }
+
+    .heading {
+      font-size: 14px;
+      line-height: 1.25;
+      font-weight: 600;
+    }
+
+    .description {
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.35;
+    }
+
+    .arrow {
+      height: 25px;
+      display: grid;
+      place-items: center;
+      color: #555;
+      font-size: 17px;
+      line-height: 1;
+    }
+
+    .grid-2, .grid-3 {
+      display: grid;
+      gap: 9px;
+    }
+
+    .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+    .mini {
+      min-height: 65px;
+      padding: 10px 8px;
+    }
+
+    .mini .heading { font-size: 13px; }
+    .mini .description { font-size: 10px; }
+
+    .icon {
+      width: 19px;
+      height: 19px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .divider {
+      border: 0;
+      border-top: 1px solid #ececec;
+      margin: 13px 0 11px;
+    }
+
+    .footer {
+      padding: 12px 5px 2px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 10px;
+      line-height: 1.45;
+    }
+
+    @media (max-width: 520px) {
+      body { padding: 10px; }
+      .architecture { padding: 9px; }
+      .grid-3 { grid-template-columns: 1fr; }
+      .heading { font-size: 13px; }
+      .description { font-size: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="architecture" aria-label="Self-hosted LLM observability architecture">
+    <h1 class="title">Self-Hosted LLM Platform</h1>
+
+    <section aria-labelledby="application-layer">
+      <div class="section-label label-blue" id="application-layer">Application layer</div>
+      <div class="component soft-blue">
+        <div class="heading">Streamlit Application</div>
+        <div class="description">Chat UI · User requests · Responses</div>
+      </div>
+      <div class="arrow" aria-hidden="true">↓</div>
+      <div class="component">
+        <div class="heading">LiteLLM API Gateway</div>
+        <div class="description">Authentication · Routing · Rate limits · Token usage</div>
+      </div>
+      <div class="arrow" aria-hidden="true">↓</div>
+      <div class="component">
+        <div class="heading">vLLM Inference Layer</div>
+        <div class="grid-2" style="width:100%; margin-top:4px;">
+          <div class="component soft-green mini">
+            <div class="heading">Qwen2.5-Coder</div>
+            <div class="description">Generation endpoint</div>
+          </div>
+          <div class="component soft-green mini">
+            <div class="heading">BGE-M3</div>
+            <div class="description">Embedding endpoint</div>
+          </div>
+        </div>
+        <div class="description" style="align-self:flex-start; margin-top:3px;">RTX A4000 · 16 GB VRAM</div>
+      </div>
+    </section>
+
+    <hr class="divider" />
+
+    <section aria-labelledby="observability-layer">
+      <div class="section-label label-purple" id="observability-layer">Observability layer</div>
+      <div class="component soft-purple">
+        <div class="heading">OpenTelemetry Instrumentation</div>
+        <div class="description">HTTP traces · Application JSON logs · Telemetry</div>
+      </div>
+      <div class="arrow" aria-hidden="true">↓</div>
+      <div class="component soft-purple">
+        <div class="heading">OpenTelemetry Collector</div>
+        <div class="description">Receive · Process · Batch · Export</div>
+      </div>
+      <div class="arrow" aria-hidden="true">↓</div>
+      <div class="grid-2">
+        <div class="component mini">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3v8M7 7l5-4 5 4M5 14h14M7 14v5h10v-5"/>
+            <circle cx="12" cy="11" r="2"/>
+          </svg>
+          <div class="heading">Jaeger</div>
+          <div class="description">Distributed traces</div>
+        </div>
+        <div class="component mini">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 19V5M4 19h17M8 15l3-4 3 2 5-7"/>
+          </svg>
+          <div class="heading">Prometheus</div>
+          <div class="description">Metrics scraping</div>
+        </div>
+      </div>
+    </section>
+
+    <hr class="divider" />
+
+    <section aria-labelledby="infrastructure-layer">
+      <div class="section-label label-green" id="infrastructure-layer">Infrastructure monitoring</div>
+      <div class="grid-3">
+        <div class="component mini">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="5" y="5" width="14" height="14" rx="2"/>
+            <path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>
+          </svg>
+          <div class="heading">DCGM Exporter</div>
+          <div class="description">GPU metrics</div>
+        </div>
+        <div class="component mini">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="2"/>
+            <path d="M8 8h8M8 12h8M8 16h5"/>
+          </svg>
+          <div class="heading">Node Exporter</div>
+          <div class="description">Host metrics</div>
+        </div>
+        <div class="component mini">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="6" rx="1"/>
+            <rect x="3" y="14" width="18" height="6" rx="1"/>
+            <path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/>
+          </svg>
+          <div class="heading">cAdvisor</div>
+          <div class="description">Container metrics</div>
+        </div>
+      </div>
+      <div class="arrow" aria-hidden="true">↓</div>
+      <div class="component soft-green">
+        <div class="heading">Prometheus</div>
+        <div class="description">Central metrics storage and queries</div>
+      </div>
+      <div class="arrow" aria-hidden="true">↓</div>
+      <div class="component">
+        <div class="heading">Alertmanager</div>
+        <div class="description">Alerts · Notifications · Routing</div>
+      </div>
+    </section>
+
+    <hr class="divider" />
+
+    <section aria-labelledby="logging-layer">
+      <div class="section-label label-orange" id="logging-layer">Centralized logging</div>
+      <div class="component soft-orange">
+        <div class="heading">Docker Containers + Application JSON Logs</div>
+      </div>
+      <div class="arrow" aria-hidden="true">↓</div>
+      <div class="component">
+        <div class="heading">Grafana Alloy</div>
+        <div class="description">Docker discovery · Log collection · Processing</div>
+      </div>
+      <div class="arrow" aria-hidden="true">↓</div>
+      <div class="component soft-orange">
+        <div class="heading">Loki</div>
+        <div class="description">Centralized log storage · Log queries</div>
+      </div>
+    </section>
+
+    <hr class="divider" />
+
+    <section aria-labelledby="storage-layer">
+      <div class="section-label label-gray" id="storage-layer">Persistent storage and coordination</div>
+      <div class="grid-2">
+        <div class="component mini">
+          <div class="heading">PostgreSQL</div>
+          <div class="description">LiteLLM database</div>
+        </div>
+        <div class="component mini">
+          <div class="heading">Redis</div>
+          <div class="description">Optional cache</div>
+        </div>
+      </div>
+    </section>
+
+    <hr class="divider" />
+
+    <section aria-labelledby="visualization-layer">
+      <div class="section-label label-green" id="visualization-layer">Unified visualization</div>
+      <div class="component soft-green">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="3" width="8" height="8" rx="1"/>
+          <rect x="13" y="3" width="8" height="5" rx="1"/>
+          <rect x="13" y="10" width="8" height="11" rx="1"/>
+          <rect x="3" y="13" width="8" height="8" rx="1"/>
+        </svg>
+        <div class="heading">Grafana</div>
+        <div class="description">Prometheus · Loki · Jaeger</div>
+        <div class="description">Dashboards · Logs · Traces · Alerts</div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      Log exploration → View trace in Jaeger. Trace correlation requires a propagated trace ID in application logs and a configured Grafana link.
+    </footer>
+  </main>
+</body>
+</html>
 
 
 ### Architecture flow summary
