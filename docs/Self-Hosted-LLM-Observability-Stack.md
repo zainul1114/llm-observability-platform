@@ -15,111 +15,93 @@ The platform is organized into six deployment phases:
 
 ## 1. Complete architecture diagram
 
-The diagram below uses **GitHub-friendly HTML tables** to create a layered architecture similar to the supplied reference image. It uses table borders, cell backgrounds, spacing, and nested tables rather than a custom `<style>` block. GitHub sanitizes custom CSS in Markdown, so a CSS-based design cannot be guaranteed to render there.
+The following diagram uses **raw HTML tables** with full-width layout, cell padding, borders, and background colors. Keep the HTML flush-left in the Markdown file: do not indent it and do not wrap it in triple backticks. Leave one blank line before `<table>` and one blank line after `</table>`.
 
-<table width="100%" border="1" cellpadding="9" cellspacing="0">
-  <tr>
-    <td align="center" bgcolor="#f8fafc">
-      <strong>Self-Hosted LLM Platform</strong>
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <table width="100%" border="1" cellpadding="8" cellspacing="0">
-        <tr><td bgcolor="#dbeafe"><strong>Application Layer</strong></td></tr>
-        <tr><td align="center" bgcolor="#eff6ff"><strong>Streamlit Application</strong><br><sub>Chat UI · User sessions · Feedback</sub></td></tr>
-        <tr><td align="center">↓ HTTP API request</td></tr>
-        <tr><td align="center" bgcolor="#f8fafc"><strong>LiteLLM API Gateway</strong><br><sub>Authentication · Model routing · Rate limits · Budgets</sub></td></tr>
-      </table>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">↓ OpenAI-compatible inference API</td>
-  </tr>
-  <tr>
-    <td>
-      <table width="100%" border="1" cellpadding="8" cellspacing="0">
-        <tr><td colspan="2" bgcolor="#dcfce7"><strong>vLLM Inference Layer — NVIDIA RTX A4000 (16 GB VRAM)</strong></td></tr>
-        <tr>
-          <td width="50%" align="center" bgcolor="#e6f7f1"><strong>Qwen2.5-Coder 1.5B</strong><br><sub>Text and code generation</sub></td>
-          <td width="50%" align="center" bgcolor="#e6f7f1"><strong>BGE-M3</strong><br><sub>Embeddings / pooling</sub></td>
-        </tr>
-        <tr><td colspan="2" align="center"><sub>Separate model endpoints · Validate concurrent GPU memory usage</sub></td></tr>
-      </table>
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <table width="100%" border="1" cellpadding="8" cellspacing="0">
-        <tr><td colspan="2" bgcolor="#f1f5f9"><strong>Persistent Storage and Coordination</strong></td></tr>
-        <tr>
-          <td width="50%" align="center"><strong>PostgreSQL</strong><br><sub>LiteLLM persistent database</sub></td>
-          <td width="50%" align="center"><strong>Redis (optional)</strong><br><sub>Cache / coordination</sub></td>
-        </tr>
-      </table>
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <table width="100%" border="1" cellpadding="8" cellspacing="0">
-        <tr><td bgcolor="#ede9fe"><strong>Observability Layer — Traces and Telemetry</strong></td></tr>
-        <tr><td align="center" bgcolor="#f5f3ff"><strong>OpenTelemetry Instrumentation</strong><br><sub>HTTP spans · Trace context · Application telemetry</sub></td></tr>
-        <tr><td align="center">↓ OTLP</td></tr>
-        <tr><td align="center" bgcolor="#f5f3ff"><strong>OpenTelemetry Collector</strong><br><sub>Receive · Process · Batch · Export</sub></td></tr>
-        <tr><td align="center">↓ Trace export</td></tr>
-        <tr>
-          <td>
-            <table width="100%" border="1" cellpadding="8" cellspacing="0">
-              <tr>
-                <td width="50%" align="center"><strong>Jaeger</strong><br><sub>Distributed tracing</sub></td>
-                <td width="50%" align="center"><strong>Prometheus</strong><br><sub>Metrics collection and storage</sub></td>
-              </tr>
-            </table>
-          </td>
-        </tr>
-        <tr><td align="center"><strong>Infrastructure Metrics Exporters</strong></td></tr>
-        <tr>
-          <td>
-            <table width="100%" border="1" cellpadding="7" cellspacing="0">
-              <tr>
-                <td width="33%" align="center" bgcolor="#f8fafc"><strong>DCGM Exporter</strong><br><sub>GPU metrics</sub></td>
-                <td width="34%" align="center" bgcolor="#f8fafc"><strong>Node Exporter</strong><br><sub>Host metrics</sub></td>
-                <td width="33%" align="center" bgcolor="#f8fafc"><strong>cAdvisor</strong><br><sub>Container metrics</sub></td>
-              </tr>
-            </table>
-          </td>
-        </tr>
-        <tr><td align="center">↓ Scraped by Prometheus</td></tr>
-        <tr><td align="center" bgcolor="#dcfce7"><strong>Prometheus</strong><br><sub>Time-series metrics · PromQL · Alert rules</sub></td></tr>
-        <tr><td align="center">↓ Alerts</td></tr>
-        <tr><td align="center"><strong>Alertmanager</strong><br><sub>Alert grouping · Routing · Notifications</sub></td></tr>
-      </table>
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <table width="100%" border="1" cellpadding="8" cellspacing="0">
-        <tr><td bgcolor="#ffedd5"><strong>Centralized Logging</strong></td></tr>
-        <tr><td align="center" bgcolor="#fff7ed"><strong>Docker Containers + Application JSON Logs</strong><br><sub>Streamlit · LiteLLM · vLLM · Supporting services</sub></td></tr>
-        <tr><td align="center">↓ Container log collection</td></tr>
-        <tr><td align="center"><strong>Grafana Alloy</strong><br><sub>Discovery · Collection · Parsing · Enrichment</sub></td></tr>
-        <tr><td align="center">↓ Loki push API</td></tr>
-        <tr><td align="center" bgcolor="#fff7ed"><strong>Loki</strong><br><sub>Centralized log storage · LogQL</sub></td></tr>
-      </table>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">↓ Metrics · Logs · Traces</td>
-  </tr>
-  <tr>
-    <td>
-      <table width="100%" border="1" cellpadding="9" cellspacing="0">
-        <tr><td bgcolor="#ccfbf1"><strong>Unified Visualization</strong></td></tr>
-        <tr><td align="center" bgcolor="#e6fffa"><strong>Grafana</strong><br><sub>Prometheus dashboards · Loki log exploration · Jaeger trace navigation · Log-to-trace correlation</sub></td></tr>
-      </table>
-    </td>
-  </tr>
+<table width="100%" border="0" cellpadding="0" cellspacing="0">
+<tr><td align="center" bgcolor="#f8fafc">
+<table width="100%" border="1" cellpadding="12" cellspacing="0">
+<tr><td align="center" bgcolor="#ffffff"><strong>Self-Hosted LLM Platform</strong></td></tr>
+<tr><td>
+<table width="100%" border="1" cellpadding="10" cellspacing="0">
+<tr><td bgcolor="#dbeafe"><strong>Application Layer</strong></td></tr>
+<tr><td align="center" bgcolor="#eff6ff"><strong>Streamlit Application</strong><br><small>Chat UI · User requests · Responses</small></td></tr>
+<tr><td align="center" bgcolor="#ffffff">↓ HTTP API request</td></tr>
+<tr><td align="center" bgcolor="#f8fafc"><strong>LiteLLM API Gateway</strong><br><small>Authentication · Routing · Rate limits · Token usage</small></td></tr>
 </table>
+</td></tr>
+<tr><td align="center" bgcolor="#ffffff">↓ OpenAI-compatible inference API</td></tr>
+<tr><td>
+<table width="100%" border="1" cellpadding="10" cellspacing="0">
+<tr><td colspan="2" bgcolor="#dcfce7"><strong>vLLM Inference Layer — NVIDIA RTX A4000 (16 GB VRAM)</strong></td></tr>
+<tr>
+<td width="50%" align="center" bgcolor="#e6f7f1"><strong>Qwen2.5-Coder 1.5B</strong><br><small>Text and code generation</small></td>
+<td width="50%" align="center" bgcolor="#e6f7f1"><strong>BGE-M3</strong><br><small>Embeddings / pooling</small></td>
+</tr>
+<tr><td colspan="2" align="center" bgcolor="#ffffff"><small>Separate model endpoints · Validate concurrent GPU memory usage</small></td></tr>
+</table>
+</td></tr>
+<tr><td>
+<table width="100%" border="1" cellpadding="10" cellspacing="0">
+<tr><td colspan="2" bgcolor="#f1f5f9"><strong>Persistent Storage and Coordination</strong></td></tr>
+<tr>
+<td width="50%" align="center" bgcolor="#f8fafc"><strong>PostgreSQL</strong><br><small>LiteLLM persistent database</small></td>
+<td width="50%" align="center" bgcolor="#f8fafc"><strong>Redis (optional)</strong><br><small>Cache / coordination</small></td>
+</tr>
+</table>
+</td></tr>
+<tr><td>
+<table width="100%" border="1" cellpadding="10" cellspacing="0">
+<tr><td bgcolor="#ede9fe"><strong>Observability Layer — Traces and Telemetry</strong></td></tr>
+<tr><td align="center" bgcolor="#f5f3ff"><strong>OpenTelemetry Instrumentation</strong><br><small>HTTP spans · Trace context · Application telemetry</small></td></tr>
+<tr><td align="center" bgcolor="#ffffff">↓ OTLP</td></tr>
+<tr><td align="center" bgcolor="#f5f3ff"><strong>OpenTelemetry Collector</strong><br><small>Receive · Process · Batch · Export</small></td></tr>
+<tr><td align="center" bgcolor="#ffffff">↓ Trace export</td></tr>
+<tr><td>
+<table width="100%" border="1" cellpadding="10" cellspacing="0">
+<tr>
+<td width="50%" align="center" bgcolor="#faf5ff"><strong>Jaeger</strong><br><small>Distributed tracing</small></td>
+<td width="50%" align="center" bgcolor="#f0fdfa"><strong>Prometheus</strong><br><small>Metrics collection and storage</small></td>
+</tr>
+</table>
+</td></tr>
+<tr><td align="center" bgcolor="#f5f3ff"><strong>Infrastructure Metrics Exporters</strong></td></tr>
+<tr><td>
+<table width="100%" border="1" cellpadding="9" cellspacing="0">
+<tr>
+<td width="33%" align="center" bgcolor="#f8fafc"><strong>DCGM Exporter</strong><br><small>GPU metrics</small></td>
+<td width="34%" align="center" bgcolor="#f8fafc"><strong>Node Exporter</strong><br><small>Host metrics</small></td>
+<td width="33%" align="center" bgcolor="#f8fafc"><strong>cAdvisor</strong><br><small>Container metrics</small></td>
+</tr>
+</table>
+</td></tr>
+<tr><td align="center" bgcolor="#ffffff">↓ Scraped by Prometheus</td></tr>
+<tr><td align="center" bgcolor="#dcfce7"><strong>Prometheus</strong><br><small>Time-series metrics · PromQL · Alert rules</small></td></tr>
+<tr><td align="center" bgcolor="#ffffff">↓ Alerts</td></tr>
+<tr><td align="center" bgcolor="#f8fafc"><strong>Alertmanager</strong><br><small>Alert grouping · Routing · Notifications</small></td></tr>
+</table>
+</td></tr>
+<tr><td>
+<table width="100%" border="1" cellpadding="10" cellspacing="0">
+<tr><td bgcolor="#ffedd5"><strong>Centralized Logging</strong></td></tr>
+<tr><td align="center" bgcolor="#fff7ed"><strong>Docker Containers + Application JSON Logs</strong><br><small>Streamlit · LiteLLM · vLLM · Supporting services</small></td></tr>
+<tr><td align="center" bgcolor="#ffffff">↓ Container log collection</td></tr>
+<tr><td align="center" bgcolor="#f8fafc"><strong>Grafana Alloy</strong><br><small>Discovery · Collection · Parsing · Enrichment</small></td></tr>
+<tr><td align="center" bgcolor="#ffffff">↓ Loki push API</td></tr>
+<tr><td align="center" bgcolor="#fff7ed"><strong>Loki</strong><br><small>Centralized log storage · LogQL</small></td></tr>
+</table>
+</td></tr>
+<tr><td align="center" bgcolor="#ffffff">↓ Metrics · Logs · Traces</td></tr>
+<tr><td>
+<table width="100%" border="1" cellpadding="12" cellspacing="0">
+<tr><td bgcolor="#ccfbf1"><strong>Unified Visualization</strong></td></tr>
+<tr><td align="center" bgcolor="#e6fffa"><strong>Grafana</strong><br><small>Prometheus dashboards · Loki log exploration · Jaeger trace navigation · Log-to-trace correlation</small></td></tr>
+</table>
+</td></tr>
+</table>
+</td></tr>
+</table>
+
+**GitHub rendering note:** GitHub supports HTML tables, but sanitizes HTML attributes and does not guarantee every color, width, or border style in every view. `bgcolor` and `width` are included as presentation hints; rounded corners require CSS and are not reliably available in GitHub Markdown. If your repository still shows the tags literally, check that this block is not inside a fenced code block, blockquote, or indented code section.
 
 ### Architecture flow summary
 
