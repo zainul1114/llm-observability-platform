@@ -1,82 +1,22 @@
----
-subtitle: Docker Compose deployment with all 16 components
-title: Self-Hosted LLM Observability Architecture
----
-
 # Self-Hosted LLM Observability Stack
 
-This document describes the updated single-host architecture for a
-self-hosted LLM platform using Docker Compose. It includes all 16
-components from the recommendation table, their connections, and the
-four main data flows.
+A Docker Compose-based, self-hosted platform for serving LLMs and observing application requests, model inference, GPU/host/container health, logs, and distributed traces.
 
-## 1. Components
+## Architecture at a glance
 
-  ------------------------------------------------------------------------
-                     \# Component        Recommendation   Purpose
-  --------------------- ---------------- ---------------- ----------------
-                      1 LiteLLM          Keep             Central API
-                                                          gateway
+The platform is organized into six deployment phases:
 
-                      2 Streamlit        Keep             User interface
+1. Architecture diagram
+2. Application layer — Streamlit and LiteLLM
+3. Inference layer — vLLM
+4. Persistent storage — PostgreSQL and Redis
+5. Observability layer — OpenTelemetry, Jaeger, DCGM Exporter, Node Exporter, and cAdvisor
+6. Centralized logging and visualization — Docker/application JSON logs, Grafana Alloy, Loki, Prometheus, and Grafana
 
-                      3 vLLM             Keep             Model inference
+## 1. Complete architecture diagram
 
-                      4 OpenTelemetry    Keep             Standard
-                                                          telemetry and
-                                                          context
-                                                          propagation
+**GitHub rendering note:** This section uses Mermaid, which GitHub renders natively. The previous HTML/CSS block appeared as raw text because GitHub sanitizes `<style>` tags and much of their CSS. This version removes that unsupported block.
 
-                      5 OpenTelemetry    Add              Central
-                        Collector                         telemetry
-                                                          routing and
-                                                          processing
-
-                      6 Jaeger           Keep initially   Distributed
-                                                          tracing
-
-                      7 Prometheus       Add              Metrics
-                                                          collection and
-                                                          querying
-
-                      8 Loki             Keep             Centralized log
-                                                          aggregation
-
-                      9 Grafana Alloy    Keep             Docker log
-                                                          discovery and
-                                                          collection
-
-                     10 Grafana          Keep             Unified
-                                                          dashboards and
-                                                          exploration
-
-                     11 PostgreSQL       Add              LiteLLM
-                                                          persistent
-                                                          database
-
-                     12 Redis            Optional         Caching and
-                                                          coordination
-                                                          where supported
-
-                     13 NVIDIA DCGM      Add              GPU metrics
-                        Exporter                          
-
-                     14 cAdvisor         Add              Container
-                                                          metrics
-
-                     15 Node Exporter    Add              Host metrics
-
-                     16 Alertmanager     Add              Alert routing
-                                                          and delivery
-  ------------------------------------------------------------------------
-
-## 2. Recommended architecture
-
-The HTML/CSS diagram below is embedded directly in this Markdown file.
-It is designed as a responsive, dark-themed architecture view. It can
-also be copied into a standalone `.html` file and opened in a browser.
-
-```{=html}
 <style>
 .architecture {
   --bg: #0b1220;
@@ -165,517 +105,414 @@ also be copied into a standalone `.html` file and opened in a browser.
   .architecture .split { grid-template-columns: 1fr; }
 }
 </style>
+
+
+### Architecture flow summary
+
+- **Request path:** User → Streamlit → LiteLLM → vLLM → selected model → LiteLLM → Streamlit.
+- **Trace path:** Instrumented services → OpenTelemetry Collector → Jaeger → Grafana.
+- **Metrics path:** LiteLLM, vLLM, DCGM Exporter, Node Exporter, and cAdvisor → Prometheus → Grafana.
+- **Log path:** Docker/application JSON logs → Grafana Alloy → Loki → Grafana.
+- **Storage path:** LiteLLM → PostgreSQL; Redis is optional and used only when configured.
+- **Alert path:** Prometheus alert rules → Alertmanager → configured notification destination.
+
+## 2. Deployment phases and tool explanations
+
+### Phase 1 — Architecture diagram
+
+**Goal:** Define the services, their responsibilities, and the paths followed by requests and telemetry before writing Compose files.
+
+The architecture separates the platform into application, inference, storage, observability, logging, and visualization responsibilities. This separation makes each service easier to configure, test, upgrade, and troubleshoot.
+
+### Phase 2 — Application layer: Streamlit and LiteLLM
+
+#### Streamlit
+
+**What it does:** Streamlit provides the user-facing web application, such as a chat interface for submitting prompts and displaying model responses.
+
+**Why it is important:**
+- Provides a simple interface for users and testers.
+- Manages the interaction flow and session-level UI state.
+- Calls the gateway instead of connecting directly to individual model servers.
+- Keeps model endpoint details out of the frontend.
+
+**Typical connection:** Streamlit → LiteLLM API.
+
+#### LiteLLM
+
+**What it does:** LiteLLM acts as the central LLM API gateway and provides a consistent API interface for configured model providers and endpoints.
+
+**Why it is important:**
+- Provides one API endpoint for multiple models.
+- Routes requests to the correct vLLM endpoint.
+- Centralizes API-key authentication and access controls.
+- Supports rate limits, budgets, retries, and usage tracking when configured.
+- Makes it easier to change or add models without changing the frontend integration.
+
+**Typical connection:** Streamlit → LiteLLM → vLLM. LiteLLM can also connect to PostgreSQL for persistent database-backed features.
+
+### Phase 3 — Inference layer: vLLM
+
+#### vLLM
+
+**What it does:** vLLM serves models through high-performance APIs, including OpenAI-compatible endpoints.
+
+**Models in this design:**
+
+| Model | Workload | Typical API use |
+|---|---|---|
+| Qwen2.5-Coder 1.5B | Text/code generation | Chat completions |
+| BGE-M3 | Embedding generation | Embeddings / pooling |
+
+**Why it is important:**
+- Hosts the models locally on the NVIDIA GPU.
+- Provides API endpoints that LiteLLM can route requests to.
+- Supports continuous batching and efficient inference execution.
+- Exposes operational metrics that can be monitored.
+
+**GPU consideration:** The RTX A4000 has 16 GB VRAM. Qwen2.5-Coder and BGE-M3 are different workloads. Separate endpoints do not isolate GPU memory. Test each model independently, then test the intended concurrent workload. Confirm the selected vLLM release supports the chosen BGE-M3 pooling configuration. If memory is insufficient, consider running embeddings on CPU or another machine.
+
+### Phase 4 — Persistent storage: PostgreSQL and Redis
+
+#### PostgreSQL
+
+**What it does:** PostgreSQL is the relational database used by LiteLLM for supported persistent gateway data and configuration.
+
+**Why it is important:**
+- Keeps database-backed LiteLLM information across container restarts.
+- Supports operational features that require a persistent database.
+- Provides a reliable relational data store with backup and recovery options.
+
+**Typical connection:** LiteLLM → PostgreSQL.
+
+#### Redis (optional)
+
+**What it does:** Redis is an in-memory data store that can support caching and coordination features when enabled and supported by the application configuration.
+
+**Why it is important:**
+- Can reduce repeated work for supported cache use cases.
+- Can support coordination or shared state for selected deployments.
+- Can help with supported rate-limit or cache workflows.
+
+**Typical connection:** LiteLLM → Redis, only when the selected feature is configured. Redis does not replace PostgreSQL.
+
+### Phase 5 — Observability layer
+
+#### OpenTelemetry
+
+**What it does:** OpenTelemetry is the instrumentation and telemetry standard used to generate and propagate traces, metrics, and logs.
+
+**Why it is important:**
+- Adds visibility into requests as they move between services.
+- Provides trace context that can connect spans across service boundaries.
+- Uses standard OTLP protocols to send telemetry to a Collector or compatible backend.
+- Reduces dependence on vendor-specific instrumentation.
+
+**Important:** Installing OpenTelemetry alone does not automatically instrument every service. Configure SDKs, integrations, and context propagation for Streamlit, LiteLLM, and any vLLM components you want to trace.
+
+#### OpenTelemetry Collector
+
+**What it does:** The Collector receives, processes, and exports telemetry.
+
+**Why it is important:**
+- Gives applications a central OTLP destination.
+- Can batch, filter, enrich, and route telemetry.
+- Separates application instrumentation from backend destinations.
+- Makes it easier to change or add telemetry backends later.
+
+**Typical connection:** Instrumented applications → OTel Collector → Jaeger for traces.
+
+#### Jaeger
+
+**What it does:** Jaeger stores and provides a user interface for distributed traces.
+
+**Why it is important:**
+- Shows the sequence of operations for a request.
+- Helps identify slow services and spans.
+- Helps investigate errors across service boundaries.
+- Supports troubleshooting of end-to-end request latency.
+
+**Typical connection:** OTel Collector → Jaeger → Grafana or Jaeger's own UI.
+
+For durable production tracing, configure an appropriate persistent storage backend and retention policy. Do not assume a default all-in-one development deployment provides durable trace storage.
+
+#### NVIDIA DCGM Exporter
+
+**What it does:** DCGM Exporter exposes NVIDIA GPU telemetry in a format Prometheus can scrape.
+
+**Why it is important:**
+- Monitors GPU utilization and memory use.
+- Helps identify GPU bottlenecks.
+- Provides temperature and power telemetry where supported.
+- Helps correlate model performance with GPU conditions.
+
+**Typical connection:** DCGM Exporter → Prometheus.
+
+#### Node Exporter
+
+**What it does:** Node Exporter exposes host-level Linux system metrics.
+
+**Why it is important:**
+- Monitors CPU, memory, disk, and network usage.
+- Helps distinguish host resource pressure from model-serving problems.
+- Provides visibility into the machine running Docker Compose.
+
+**Typical connection:** Node Exporter → Prometheus.
+
+#### cAdvisor
+
+**What it does:** cAdvisor collects resource-usage and performance information about containers.
+
+**Why it is important:**
+- Monitors per-container CPU and memory usage.
+- Helps identify containers consuming excessive resources.
+- Helps investigate container restarts and resource constraints when combined with other monitoring.
+
+**Typical connection:** cAdvisor → Prometheus.
+
+### Phase 6A — Centralized logging: Docker, JSON logs, Alloy, and Loki
+
+#### Docker container logs and application JSON logs
+
+**What they are:** Services write logs to stdout/stderr. Docker captures container output, while applications can emit structured JSON records.
+
+**Why they are important:**
+- Provide a record of application events and failures.
+- Help troubleshoot startup, configuration, and runtime problems.
+- Structured JSON makes fields such as timestamp, severity, service name, and trace ID easier to query.
+
+Recommended JSON fields include `timestamp`, `level`, `service`, `message`, `trace_id`, and `span_id`, when available.
+
+#### Grafana Alloy
+
+**What it does:** Alloy discovers and collects Docker container logs, processes them, and forwards them to Loki.
+
+**Why it is important:**
+- Centralizes collection from multiple containers.
+- Can parse structured logs and attach useful service/container metadata.
+- Reduces the need to inspect each container separately.
+
+**Typical connection:** Docker logs → Grafana Alloy → Loki.
+
+**Security note:** Access to `/var/run/docker.sock` is sensitive, even with a read-only mount. Consider a restricted socket proxy or host-level log collection for hardened deployments.
+
+#### Loki
+
+**What it does:** Loki is a log aggregation system designed to store and query logs.
+
+**Why it is important:**
+- Centralizes logs from all platform services.
+- Supports filtering and searching with LogQL.
+- Integrates with Grafana for log exploration.
+- Can link log records to traces when trace IDs are included and Grafana derived fields are configured.
+
+**Typical connection:** Grafana Alloy → Loki → Grafana.
+
+Avoid using high-cardinality values such as trace IDs as Loki index labels. Keep them as structured log fields or metadata and configure a Grafana derived field for trace navigation.
+
+### Phase 6B — Visualization: Prometheus and Grafana
+
+#### Prometheus
+
+**What it does:** Prometheus scrapes and stores time-series metrics exposed by applications and exporters.
+
+**Why it is important:**
+- Collects LiteLLM and vLLM application metrics.
+- Collects GPU, host, and container metrics from exporters.
+- Supports PromQL for analysis.
+- Evaluates alerting rules.
+
+**Typical scrape targets:**
+- LiteLLM metrics endpoint.
+- vLLM metrics endpoint(s).
+- NVIDIA DCGM Exporter.
+- Node Exporter.
+- cAdvisor.
+
+Prometheus normally scrapes these endpoints directly. The OpenTelemetry Collector is not required as an intermediary for these Prometheus scrape targets.
+
+#### Grafana
+
+**What it does:** Grafana is the unified visualization and exploration interface.
+
+**Why it is important:**
+- Builds dashboards from Prometheus metrics.
+- Searches logs from Loki.
+- Explores traces from Jaeger.
+- Correlates metrics, logs, and traces during incident investigation.
+- Provides a common interface for platform operators.
+
+**Typical data sources:**
+
+| Grafana data source | Backend | Use |
+|---|---|---|
+| Prometheus | `http://prometheus:9090` | Metrics and dashboards |
+| Loki | `http://loki:3100` | Logs and LogQL |
+| Jaeger | `http://jaeger:16686` | Distributed traces |
+
+#### Alertmanager (recommended addition)
+
+**What it does:** Alertmanager receives alerts generated by Prometheus and handles grouping, deduplication, routing, and notification delivery.
+
+**Why it is important:**
+- Sends notifications when monitored conditions cross configured thresholds.
+- Groups related alerts to reduce notification noise.
+- Routes alerts to email, chat, or webhook integrations.
+
+**Typical connection:** Prometheus alert rules → Alertmanager → notification destination.
+
+## 3. Overall architecture workflow
+
+### A. User request and model response
+
+1. A user opens the Streamlit application.
+2. Streamlit sends the chat or embedding request to LiteLLM.
+3. LiteLLM authenticates the request and selects the configured model route.
+4. LiteLLM forwards the request to the corresponding vLLM endpoint.
+5. vLLM executes Qwen2.5-Coder for generation or BGE-M3 for embedding generation.
+6. The model response returns through LiteLLM to Streamlit.
+7. Streamlit displays the result to the user.
+
+### B. Trace workflow
+
+1. OpenTelemetry instrumentation creates spans for supported application and HTTP operations.
+2. Trace context is propagated across service calls where instrumentation supports it.
+3. Services export OTLP telemetry to the OpenTelemetry Collector.
+4. The Collector processes and exports traces to Jaeger.
+5. Operators inspect trace spans and latency in Jaeger or through Grafana.
+
+### C. Metrics workflow
+
+1. LiteLLM and vLLM expose application metrics.
+2. DCGM Exporter exposes GPU metrics.
+3. Node Exporter exposes host metrics.
+4. cAdvisor exposes container metrics.
+5. Prometheus scrapes and stores the metrics.
+6. Grafana queries Prometheus and displays dashboards.
+7. Prometheus alert rules send firing alerts to Alertmanager.
+
+### D. Log workflow
+
+1. Applications write structured JSON logs to stdout/stderr.
+2. Docker captures container output.
+3. Grafana Alloy discovers and collects the container logs.
+4. Alloy forwards logs to Loki.
+5. Operators search and filter logs in Grafana.
+6. When a log contains a valid trace ID, Grafana can provide a link to the matching Jaeger trace.
+
+### E. Storage workflow
+
+1. LiteLLM uses PostgreSQL for configured persistent gateway data.
+2. Redis is used only for enabled cache or coordination features.
+3. Persistent volumes, backups, and retention policies protect the stateful services.
+
+## 4. Log-to-trace correlation
+
+Example structured application log:
+
+```json
+{
+  "timestamp": "2026-12-01T12:00:00Z",
+  "level": "INFO",
+  "service": "litellm-proxy",
+  "message": "LLM request completed",
+  "trace_id": "0123456789abcdef0123456789abcdef",
+  "span_id": "0123456789abcdef",
+  "model": "qwen-coder",
+  "duration_ms": 1250,
+  "status": "success"
+}
 ```
-```{=html}
-<div class="architecture">
-```
-```{=html}
-<h2>
-```
-Self-Hosted LLM Platform
-```{=html}
-</h2>
-```
-```{=html}
-<p class="subtitle">
-```
-Application, inference, telemetry, infrastructure monitoring, logging,
-storage and alerting.
-```{=html}
-</p>
-```
-```{=html}
-<section class="layer">
-```
-::: layer-title
-Application layer
-:::
 
-```{=html}
-<div class="nodes">
-```
-      <div class="node"><strong>Streamlit</strong><small>Chat UI · User sessions · Feedback</small></div>
-      <div class="node"><strong>LiteLLM API Gateway</strong><small>Authentication · Model routing · Rate limits · Usage controls</small></div>
-    </div>
-    <div class="arrow">Streamlit → LiteLLM → vLLM</div>
+Requirements:
 
-```{=html}
-</section>
-```
-```{=html}
-<section class="layer">
-```
-::: layer-title
-Inference layer · RTX A4000 16 GB VRAM
-:::
+- `trace_id` and `span_id` must come from the active OpenTelemetry span context.
+- Preserve trace context across service boundaries using W3C Trace Context where supported.
+- Configure a Grafana Loki derived field to extract `trace_id` and link to the Jaeger data source.
+- Keep trace IDs out of Loki index labels to avoid high-cardinality indexing.
+- Never log API keys, passwords, access tokens, or sensitive prompt/response content by default.
 
-```{=html}
-<div class="nodes">
-```
-      <div class="node green"><strong>vLLM · Qwen2.5-Coder 1.5B</strong><small>Text generation endpoint</small></div>
-      <div class="node green"><strong>vLLM · BGE-M3</strong><small>Embedding endpoint; validate pooling/embedding support for the selected vLLM version</small></div>
-    </div>
-    <p class="flow-note">Keep separate model endpoints. Both services compete for the same physical GPU memory if run simultaneously.</p>
+**Troubleshooting path:**
 
-```{=html}
-</section>
-```
-```{=html}
-<section class="layer">
-```
-::: layer-title
-Telemetry instrumentation and routing
-:::
+`Grafana → Explore → Loki → Search logs → Open trace link → Jaeger → Inspect spans`
 
-```{=html}
-<div class="nodes">
-```
-      <div class="node purple"><strong>OpenTelemetry SDK / instrumentation</strong><small>HTTP spans · Trace context · Application telemetry</small></div>
-      <div class="node purple"><strong>OpenTelemetry Collector</strong><small>OTLP receiver · Batch · Memory limiter · Export pipelines</small></div>
-    </div>
-    <div class="arrow">Applications → OTLP → Collector → Trace backend</div>
-    <div class="nodes">
-      <div class="node purple"><strong>Jaeger</strong><small>Distributed trace storage and trace exploration</small></div>
-      <div class="node purple"><strong>Prometheus</strong><small>Scrapes metrics endpoints and exporters</small></div>
-    </div>
+## 5. Suggested repository structure
 
-```{=html}
-</section>
-```
-```{=html}
-<section class="layer">
-```
-::: layer-title
-Infrastructure metrics
-:::
-
-```{=html}
-<div class="nodes">
-```
-      <div class="node green"><strong>NVIDIA DCGM Exporter</strong><small>GPU utilization · VRAM · Temperature · Power</small></div>
-      <div class="node green"><strong>Node Exporter</strong><small>Host CPU · RAM · Disk · Network</small></div>
-      <div class="node green"><strong>cAdvisor</strong><small>Container CPU · Memory · Network · Filesystem</small></div>
-    </div>
-    <div class="arrow">Exporters + LiteLLM/vLLM metrics → Prometheus</div>
-    <div class="nodes">
-      <div class="node green"><strong>Prometheus</strong><small>Time-series metrics · PromQL · Alert rules</small></div>
-      <div class="node orange"><strong>Alertmanager</strong><small>Groups, routes and delivers alerts to configured receivers</small></div>
-    </div>
-
-```{=html}
-</section>
-```
-```{=html}
-<section class="layer">
-```
-::: layer-title
-Centralized logging
-:::
-
-```{=html}
-<div class="nodes">
-```
-      <div class="node orange"><strong>Docker containers</strong><small>Streamlit · LiteLLM · vLLM · Collector · Supporting services</small></div>
-      <div class="node orange"><strong>Grafana Alloy</strong><small>Docker discovery · Log collection · Parsing · Labels</small></div>
-      <div class="node orange"><strong>Loki</strong><small>Log ingestion · Storage · LogQL queries</small></div>
-    </div>
-    <div class="arrow">Docker logs → Alloy → Loki → Grafana</div>
-
-```{=html}
-</section>
-```
-```{=html}
-<section class="layer">
-```
-::: layer-title
-Persistence and coordination
-:::
-
-```{=html}
-<div class="nodes">
-```
-      <div class="node"><strong>PostgreSQL</strong><small>LiteLLM persistent database and operational metadata</small></div>
-      <div class="node"><strong>Redis · Optional</strong><small>Cache and coordination for features configured to use Redis</small></div>
-    </div>
-
-```{=html}
-</section>
-```
-```{=html}
-<section class="layer">
-```
-::: layer-title
-Unified visualization
-:::
-
-::: nodes
-      <div class="node green"><strong>Grafana</strong><small>Prometheus metrics + Loki logs + Jaeger traces · Dashboards · Explore · Alert views</small></div>
-    </div>
-    <p class="flow-note">Grafana is the operational entry point. From a Loki log containing a valid trace_id, use a configured derived field or trace correlation link to open the matching Jaeger trace.</p>
-
-```{=html}
-</section>
-```
-```{=html}
-<p class="footer">
-```
-Architecture view: logical connections, not a deployment topology or a
-guarantee that every integration is automatically enabled.
-```{=html}
-</p>
-```
-:::
-
-## 3. End-to-end data flows
-
-### Flow A --- User request and inference
-
-``` text
-User
-  |
-  v
-Streamlit
-  |
-  | OpenAI-compatible API request
-  v
-LiteLLM API Gateway
-  |
-  | model routing
-  v
-vLLM endpoint
-  |----------------------|
-  v                      v
-Qwen2.5-Coder           BGE-M3
-generation              embeddings
-  |                      |
-  +----------+-----------+
-             |
-             v
-      Response to LiteLLM
-             |
-             v
-      Response to Streamlit
+```text
+self-hosted-llm-observability/
+├── README.md
+├── docker-compose.yml
+├── .env.example
+├── .gitignore
+├── docs/
+│   ├── architecture.md
+│   └── deployment-phases.md
+├── streamlit/
+│   ├── Dockerfile
+│   └── app.py
+├── litellm/
+│   └── config.yaml
+├── otel/
+│   └── collector.yaml
+├── jaeger/
+│   └── config.yaml
+├── prometheus/
+│   ├── prometheus.yml
+│   └── alerts.yml
+├── loki/
+│   └── loki-config.yaml
+├── alloy/
+│   └── config.alloy
+└── grafana/
+    └── provisioning/
+        ├── datasources/
+        └── dashboards/
 ```
 
-**Notes**
+This is a suggested structure. Add only configuration files that are actually implemented and tested in the repository.
 
--   Streamlit should call LiteLLM, not the vLLM model endpoints
-    directly.
--   LiteLLM exposes stable logical model names such as `qwen-coder` and
-    `bge-m3`.
--   BGE-M3 is an embedding workload; verify that the chosen LiteLLM
-    route calls the embeddings API and that the deployed vLLM version
-    supports the model's pooling configuration.
--   On one RTX A4000, test each model separately first. Running both
-    concurrently requires careful VRAM budgeting and load testing.
+## 6. Deployment order
 
-### Flow B --- Distributed tracing
+| Phase | Deploy / configure | Validation |
+|---|---|---|
+| 1 | Architecture and repository structure | Diagram and service responsibilities reviewed |
+| 2 | PostgreSQL; then LiteLLM and Streamlit | UI can call the gateway; database persists |
+| 3 | vLLM model endpoints | Model API requests succeed; GPU memory is acceptable |
+| 4 | OpenTelemetry Collector and Jaeger | A test request produces a trace |
+| 5 | DCGM Exporter, Node Exporter, cAdvisor, Prometheus | GPU, host, container, and app metrics are visible |
+| 6 | Docker JSON logs, Alloy, Loki | Container logs appear in Loki |
+| 7 | Grafana data sources and dashboards | Metrics, logs, and traces can be explored |
+| 8 | Alertmanager and operational hardening | Test alert delivered; backups and retention verified |
 
-``` text
-Streamlit instrumentation
-        |
-        v
-LiteLLM instrumentation
-        |
-        v
-vLLM request instrumentation (where supported)
-        |
-        v
-OpenTelemetry OTLP exporter
-        |
-        v
-OpenTelemetry Collector
-        |
-        v
-Jaeger
-        |
-        v
-Grafana Jaeger data source / trace exploration
-```
+## 7. Production-readiness checklist
 
-Use W3C Trace Context propagation (`traceparent`) across HTTP calls. The
-trace ID should be included in structured application logs so logs can
-link to traces. Instrumentation coverage varies by component; verify
-propagation with a test request rather than assuming every service emits
-spans automatically.
+- [ ] Pin tested container image versions or digests; avoid `latest` in production.
+- [ ] Use protected secrets; do not commit real `.env` files or API keys.
+- [ ] Keep internal service ports on private Docker networks.
+- [ ] Protect Grafana, Jaeger, Prometheus, and administrative endpoints.
+- [ ] Configure health checks and service readiness.
+- [ ] Configure persistent volumes and backups for stateful services.
+- [ ] Set retention and disk-capacity alerts for metrics, logs, and traces.
+- [ ] Test GPU memory and concurrent model workloads on the RTX A4000.
+- [ ] Verify OpenTelemetry context propagation end to end.
+- [ ] Configure trace-ID links from Loki logs to Jaeger.
+- [ ] Redact sensitive data from logs and traces.
+- [ ] Restrict Docker socket access for Alloy.
+- [ ] Test alert delivery through Alertmanager.
+- [ ] Document restore procedures and perform a backup-restore test.
 
-### Flow C --- Metrics and alerting
+## 8. Summary
 
-``` text
-LiteLLM /metrics ----------------------+
-vLLM /metrics ------------------------|
-NVIDIA DCGM Exporter -----------------|
-Node Exporter ------------------------|--> Prometheus
-cAdvisor ----------------------------|       |
-Other application metrics -----------+       |
-                                               v
-                                      Prometheus alert rules
-                                               |
-                                               v
-                                          Alertmanager
-                                               |
-                                               v
-                                  Email / chat / webhook receiver
-```
+| Layer | Tools | Main responsibility |
+|---|---|---|
+| Application | Streamlit, LiteLLM | User interface and central API gateway |
+| Inference | vLLM, Qwen2.5-Coder, BGE-M3 | Local model serving |
+| Persistent storage | PostgreSQL, Redis (optional) | Gateway persistence and optional cache/coordination |
+| Observability | OpenTelemetry, OTel Collector, Jaeger | Instrumentation, telemetry routing, distributed tracing |
+| Infrastructure metrics | DCGM Exporter, Node Exporter, cAdvisor | GPU, host, and container monitoring |
+| Centralized logging | Docker logs, JSON logs, Grafana Alloy, Loki | Log collection, processing, storage, and search |
+| Visualization | Prometheus, Grafana | Metrics collection, dashboards, logs, and trace exploration |
+| Alerting | Alertmanager | Alert routing and notifications |
 
-Prometheus normally scrapes these endpoints. Exporters do not push
-metrics to Prometheus. Configure scrape targets, labels, recording rules
-and alert rules explicitly.
-
-### Flow D --- Docker and application logs
-
-``` text
-Docker container stdout/stderr
-       |
-       v
-Grafana Alloy
-       |
-       | discover containers
-       | parse JSON when applicable
-       | attach service/container labels
-       v
-Loki
-       |
-       v
-Grafana Explore
-       |
-       | filter by service, level, model or trace_id
-       v
-Derived field / trace link
-       |
-       v
-Jaeger trace
-```
-
-Use structured JSON logs with fields such as `timestamp`, `level`,
-`service`, `message`, `trace_id`, `span_id`, `model`, `duration_ms` and
-`status`. Do not use high-cardinality values such as trace IDs as Loki
-index labels; keep them as parsed log fields or structured metadata.
-
-### Flow E --- Database and cache
-
-``` text
-                 LiteLLM
-                    |
-          +---------+---------+
-          |                   |
-          v                   v
-      PostgreSQL             Redis
-      Persistent DB       Optional cache /
-      and metadata         coordination
-```
-
-PostgreSQL is the persistent database for LiteLLM features configured to
-use it. Redis is optional; enable it only for specific supported caching
-or coordination requirements.
-
-## 4. Connection matrix
-
-  ----------------------------------------------------------------------------
-  Source            Destination       Protocol /          Purpose
-                                      mechanism           
-  ----------------- ----------------- ------------------- --------------------
-  User browser      Streamlit         HTTP(S)             UI access
-
-  Streamlit         LiteLLM           HTTP(S),            Chat and embedding
-                                      OpenAI-compatible   requests
-                                      API                 
-
-  LiteLLM           vLLM Qwen         HTTP,               Text generation
-                                      OpenAI-compatible   
-                                      API                 
-
-  LiteLLM           vLLM BGE-M3       HTTP, embeddings    Embedding generation
-                                      API                 
-
-  LiteLLM           PostgreSQL        PostgreSQL protocol Persistent
-                                                          application data
-
-  LiteLLM           Redis             Redis protocol      Optional
-                                                          cache/coordination
-
-  Instrumented apps OTel Collector    OTLP/gRPC or        Trace/telemetry
-                                      OTLP/HTTP           ingestion
-
-  OTel Collector    Jaeger            OTLP/gRPC or        Trace export
-                                      supported OTLP      
-                                      transport           
-
-  Prometheus        LiteLLM           HTTP scrape         Gateway metrics
-
-  Prometheus        vLLM              HTTP scrape         Inference metrics
-
-  Prometheus        DCGM Exporter     HTTP scrape         GPU metrics
-
-  Prometheus        Node Exporter     HTTP scrape         Host metrics
-
-  Prometheus        cAdvisor          HTTP scrape         Container metrics
-
-  Prometheus        Alertmanager      Alertmanager API    Alert delivery
-
-  Docker engine/log Grafana Alloy     Docker              Container log
-  files                               discovery/log       collection
-                                      source              
-
-  Grafana Alloy     Loki              Loki push API       Log ingestion
-
-  Grafana           Prometheus        Prometheus HTTP API Metrics queries
-
-  Grafana           Loki              Loki HTTP API       Log queries
-
-  Grafana           Jaeger            Jaeger query API    Trace exploration
-  ----------------------------------------------------------------------------
-
-## 5. Grafana log-to-trace workflow
-
-The target operator workflow is:
-
-1.  Open **Grafana → Explore → Loki**.
-2.  Filter logs by service, severity, model or request status.
-3.  Open a log record and inspect its `trace_id`.
-4.  Select the configured trace link / derived field.
-5.  Open the matching trace in **Jaeger**.
-6.  Inspect spans, service boundaries, timing and errors.
-7.  Compare the trace with Prometheus metrics for the same time window.
-
-For this to work, the trace ID in the log must be the actual active
-OpenTelemetry trace ID, and the corresponding trace must have been
-exported and retained by Jaeger.
-
-## 6. Suggested Grafana dashboards
-
-  -----------------------------------------------------------------------
-  Dashboard                           Main panels
-  ----------------------------------- -----------------------------------
-  LLM Platform Overview               Request rate, success/error rate,
-                                      latency, token throughput
-
-  LiteLLM Gateway                     Requests by model, status codes,
-                                      token usage, gateway latency
-
-  vLLM Inference                      Running/waiting requests,
-                                      throughput, TTFT, generation
-                                      latency
-
-  RTX A4000 GPU                       GPU utilization, VRAM, temperature,
-                                      power
-
-  Host Monitoring                     CPU, RAM, disk, network
-
-  Docker Monitoring                   Container CPU, memory, restarts,
-                                      network
-
-  Logs and Errors                     Error count, service logs, model
-                                      failures
-
-  Distributed Tracing                 Trace search, service latency, span
-                                      errors
-  -----------------------------------------------------------------------
-
-## 7. Docker Compose deployment groups
-
-For maintainability, organize the Compose deployment into logical
-groups. These can remain in one Compose project or be split into
-multiple Compose files.
-
-  Group                      Services
-  -------------------------- ----------------------------------------------------
-  Application                Streamlit, LiteLLM
-  Inference                  vLLM Qwen, vLLM BGE-M3
-  State                      PostgreSQL, optional Redis
-  Telemetry                  OpenTelemetry Collector, Jaeger
-  Metrics                    Prometheus, DCGM Exporter, cAdvisor, Node Exporter
-  Logs                       Grafana Alloy, Loki
-  Visualization and alerts   Grafana, Alertmanager
-
-Recommended startup order:
-
-1.  Start PostgreSQL and optional Redis.
-2.  Start the vLLM model services and verify model readiness.
-3.  Start LiteLLM and validate model routing.
-4.  Start Streamlit and test a request end to end.
-5.  Start Jaeger and the OpenTelemetry Collector; validate trace export.
-6.  Start Prometheus and infrastructure exporters.
-7.  Start Loki and Alloy; validate Docker log ingestion.
-8.  Start Grafana and Alertmanager; provision data sources, dashboards
-    and alert routes.
-
-Use health checks and readiness checks. `depends_on` alone does not
-guarantee that a service is ready to accept requests.
-
-## 8. Production-readiness checklist
-
--   [ ] Pin container image versions or digests; avoid `latest` for
-    repeatable production deployments.
--   [ ] Configure persistent volumes and backup/restore tests for
-    PostgreSQL, Grafana, Loki and trace storage.
--   [ ] Configure durable Jaeger storage; default in-memory storage is
-    not a durable trace backend.
--   [ ] Add health checks, restart policies and resource limits.
--   [ ] Use Docker secrets or a protected secrets manager for
-    credentials.
--   [ ] Keep internal service ports on private Docker networks; expose
-    only the required reverse-proxy entry points.
--   [ ] Enable TLS and authentication for user-facing endpoints and
-    administrative UIs.
--   [ ] Restrict Docker socket access used by Alloy.
--   [ ] Configure log, metric and trace retention.
--   [ ] Redact API keys, credentials, personal data and sensitive
-    prompt/completion content from telemetry.
--   [ ] Use trace IDs as log fields, not Loki index labels.
--   [ ] Validate trace context propagation across Streamlit, LiteLLM and
-    inference services.
--   [ ] Monitor GPU memory before running both vLLM services
-    simultaneously on the 16 GB RTX A4000.
--   [ ] Test alert delivery and backup restoration.
--   [ ] Document operational runbooks for model failure, GPU OOM, high
-    latency and storage exhaustion.
-
-## 9. Important architecture boundaries
-
--   **OpenTelemetry** is the instrumentation and telemetry standard;
-    **OpenTelemetry Collector** receives, processes and exports
-    telemetry.
--   **Grafana Alloy** is used here for Docker log collection and
-    forwarding to Loki. It is not a replacement for application trace
-    instrumentation.
--   **Prometheus** scrapes metrics endpoints; it is not a log or trace
-    backend.
--   **Jaeger** stores and serves traces; Grafana provides a unified
-    exploration interface.
--   **Alertmanager** handles alert routing and delivery; Prometheus
-    evaluates alert rules.
--   **PostgreSQL** is required for the selected LiteLLM persistent
-    database configuration. **Redis** remains optional.
--   Docker Compose is appropriate for a single-host deployment, but does
-    not by itself provide multi-host high availability.
-
-## 10. Official documentation
-
--   [LiteLLM documentation](https://docs.litellm.ai/)
--   [Streamlit documentation](https://docs.streamlit.io/)
--   [vLLM documentation](https://docs.vllm.ai/)
--   [OpenTelemetry documentation](https://opentelemetry.io/docs/)
--   [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/)
--   [Jaeger documentation](https://www.jaegertracing.io/docs/)
--   [Prometheus documentation](https://prometheus.io/docs/)
--   [Grafana Loki documentation](https://grafana.com/docs/loki/latest/)
--   [Grafana Alloy
-    documentation](https://grafana.com/docs/alloy/latest/)
--   [Grafana documentation](https://grafana.com/docs/grafana/latest/)
--   [NVIDIA DCGM Exporter](https://github.com/NVIDIA/dcgm-exporter)
--   [cAdvisor](https://github.com/google/cadvisor)
--   [Node Exporter](https://github.com/prometheus/node_exporter)
--   [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/)
--   [PostgreSQL documentation](https://www.postgresql.org/docs/)
--   [Redis documentation](https://redis.io/docs/)
-
-------------------------------------------------------------------------
-
-**Architecture summary:** Streamlit sends requests through LiteLLM to
-vLLM. OpenTelemetry instrumentation sends traces through the Collector
-to Jaeger. Prometheus scrapes LiteLLM, vLLM and infrastructure
-exporters. Alloy collects Docker logs and sends them to Loki. Grafana
-unifies metrics, logs and traces, while Alertmanager delivers Prometheus
-alerts. PostgreSQL provides LiteLLM persistence and Redis is optional.
+**End goal:** Follow a request from Streamlit through LiteLLM to vLLM; inspect its distributed trace in Jaeger; search its structured logs in Loki; and correlate application latency with GPU, host, and container metrics in Grafana.
 
